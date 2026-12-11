@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>apolo</title>
+<style>
+  /* Cámara de apolo v2 (11-dic-2026): Möbius de vidrio en reposo que se transforma según el tema de la junta.
+     Recall la muestra como cámara del bot (1280x720, 15 cps). Sin sonido.
+     Parámetros: ?forma=latam|conversacion|datos|alianza|universidad [&aliado=<logo>]  dispara una forma al cargar
+                 ?demo=1   recorre todas las formas            ?debug=1  muestra lo que escucha */
+  html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; background: #e9ecfb; }
+  video { position: absolute; inset: 0; width: 100vw; height: 100vh; object-fit: cover; display: block; }
+  #forma { opacity: 0; transition: opacity .28s ease; }
+  #forma.ver { opacity: 1; }
+  #logo { position: absolute; left: 50.2vw; top: 49.9vh; transform: translate(-50%, -50%) scale(.96);
+          max-width: 21vw; max-height: 19vh; opacity: 0; transition: opacity .45s ease, transform .45s ease;
+          filter: drop-shadow(0 0 10px rgba(255,255,255,.95)); }
+  #logo.ver { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #debug { position: absolute; left: 12px; bottom: 10px; font: 14px/1.3 ui-monospace, Menlo, monospace; color: #0b0d12;
+           background: rgba(255,255,255,.75); padding: 6px 8px; border-radius: 8px; max-width: 70vw; display: none; }
+</style>
+</head>
+<body>
+<video id="reposo" muted playsinline autoplay loop poster="poster.jpg"></video>
+<video id="forma" muted playsinline></video>
+<img id="logo" alt="">
+<div id="debug"></div>
+<script>
+const params = new URLSearchParams(location.search);
+const FORMAS = ["latam", "conversacion", "datos", "alianza", "universidad"];
+const sinAcentos = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+// Palabras que disparan cada forma (sin acentos). Las alianzas van primero porque son lo más específico.
+const ALIADOS = {
+  anahuac: ["anahuac"], ibero: ["ibero"], udem: ["udem", "universidad de monterrey"], pucmm: ["pucmm"], unapec: ["unapec"],
+  unibe: ["unibe"], unphu: ["unphu"], ulatina: ["ulatina", "u latina"], javeriana: ["javeriana"], sabana: ["la sabana"],
+  rosario: ["del rosario"], upb: ["upb", "bolivariana"], utb: ["utb", "tecnologica de bolivar"], udla: ["udla", "de las americas"],
+  continental: ["continental"], usmp: ["usmp", "san martin de porres"],
+};
+const TEMAS = {
+  latam: ["latinoamerica", "latam", "la region", "los paises"],
+  universidad: ["universidades", "universidad", "estudiantes", "alumnos", "matricula", "inscripciones", "egresados", "maestria", "licenciatura"],
+  datos: ["datos", "el cubo", "metricas", "conversion", "porcentaje", "tablero", "dashboard", "indicadores"],
+  conversacion: ["whatsapp", "llamadas", "conversaciones", "contactacion", "asesores", "contact center", "call center"],
+};
+const ESPERA_ENTRE = 60000, ESPERA_MISMA = 180000;   // una forma por minuto; la misma, cada tres
+
+const vReposo = document.getElementById("reposo"), vForma = document.getElementById("forma");
+const logo = document.getElementById("logo"), debug = document.getElementById("debug");
+if (params.has("debug")) debug.style.display = "block";
+const anota = (t) => { if (params.has("debug")) debug.textContent = t; };
+const clips = {};
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+const termina = (v) => new Promise((r) => v.addEventListener("ended", r, { once: true }));
+
+async function cargar() {
+  const nombres = ["reposo", ...FORMAS.flatMap((f) => [`ida_${f}`, `vuelta_${f}`])];
+  await Promise.all(nombres.map(async (n) => {
+    const r = await fetch(`clips/${n}.mp4`);
+    clips[n] = URL.createObjectURL(await r.blob());
+  }));
+  vReposo.src = clips.reposo;
+  await vReposo.play().catch(() => {});
+}
+
+let ocupado = false, ultimo = 0;
+const ultimaPorForma = {};
+async function transformar(forma, aliado) {
+  if (ocupado || !clips[`ida_${forma}`]) return;
+  ocupado = true; ultimo = Date.now(); ultimaPorForma[forma + (aliado || "")] = ultimo;
+  anota(`forma: ${forma}${aliado ? " · " + aliado : ""}`);
+  vForma.src = clips[`ida_${forma}`]; vForma.currentTime = 0;
+  await vForma.play().catch(() => {});
+  vForma.classList.add("ver");
+  await termina(vForma);
+  if (forma === "alianza" && aliado) { logo.src = `logos/${aliado}.svg`; await dormir(60); logo.classList.add("ver"); }
+  await dormir(4500);
+  logo.classList.remove("ver");
+  await dormir(450);
+  vForma.src = clips[`vuelta_${forma}`]; vForma.currentTime = 0;
+  await vForma.play().catch(() => {});
+  await termina(vForma);
+  vForma.classList.remove("ver");
+  await dormir(300);
+  ocupado = false;
+}
+
+// Escucha: Recall expone el transcript en vivo a la página que muestra como cámara.
+let reciente = "";
+function oir(texto) {
+  reciente = (reciente + " " + sinAcentos(texto)).split(/\s+/).slice(-40).join(" ");
+  anota(`oye: …${reciente.slice(-120)}`);
+  const ahora = Date.now();
+  if (ocupado || ahora - ultimo < ESPERA_ENTRE) return;
+  for (const [aliado, claves] of Object.entries(ALIADOS)) {
+    if (claves.some((c) => reciente.includes(c)) && ahora - (ultimaPorForma["alianza" + aliado] || 0) > ESPERA_MISMA) {
+      reciente = ""; return transformar("alianza", aliado);
+    }
+  }
+  for (const [forma, claves] of Object.entries(TEMAS)) {
+    if (claves.some((c) => reciente.includes(c)) && ahora - (ultimaPorForma[forma] || 0) > ESPERA_MISMA) {
+      reciente = ""; return transformar(forma);
+    }
+  }
+}
+function escuchar(intento = 0) {
+  let ws;
+  try { ws = new WebSocket("wss://meeting-data.bot.recall.ai/api/v1/transcript"); } catch (e) { return; }
+  ws.onmessage = (ev) => {
+    try {
+      const m = JSON.parse(ev.data);
+      const palabras = m?.data?.data?.words || m?.transcript?.words || m?.data?.words || m?.words || [];
+      const texto = palabras.map((w) => w.text).join(" ") || m?.data?.data?.text || m?.transcript?.text || "";
+      if (texto) oir(texto);
+    } catch (e) {}
+  };
+  ws.onclose = () => { if (intento < 30) setTimeout(() => escuchar(intento + 1), Math.min(30000, 2000 * (intento + 1))); };
+}
+
+(async () => {
+  await cargar();
+  escuchar();
+  const forma = params.get("forma");
+  if (forma) { await dormir(2500); transformar(forma, params.get("aliado")); }
+  if (params.has("demo")) {
+    const orden = [["latam"], ["alianza", "ulatina"], ["datos"], ["universidad"], ["conversacion"], ["alianza", "anahuac"]];
+    let i = 0;
+    for (;;) { await dormir(3000); await transformar(...orden[i % orden.length]); i++; while (ocupado) await dormir(200); }
+  }
+})();
+</script>
+</body>
+</html>
