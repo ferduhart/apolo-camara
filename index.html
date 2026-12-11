@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>apolo</title>
+<style>
+  /* Página que Recall muestra como cámara de apolo (1280x720, 15 fps en la junta). Sin sonido. */
+  html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; background: #f6f8fc; }
+  video, img { width: 100vw; height: 100vh; object-fit: cover; display: block; }
+</style>
+</head>
+<body>
+<video autoplay muted loop playsinline poster="poster.jpg">
+  <source src="apolo-camara.webm" type="video/webm">
+  <source src="apolo-camara.mp4" type="video/mp4">
+  <img src="poster.jpg" alt="apolo by AP LATAM">
+</video>
+</body>
+</html>
