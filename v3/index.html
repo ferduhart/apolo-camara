@@ -10,7 +10,9 @@
   /* Cámara de apolo v3 (15-dic-2026): la Möbius de vidrio con la marca de la v1 (apolo · by AP LATAM).
      Recall la muestra como cámara del bot (1280x720, 15 cps). Sin sonido.
      - Reposo: la Möbius fluye en un ciclo continuo de 10 s. Toda forma arranca y termina en el cuadro de empalme
-       del ciclo, así que el cambio es un corte limpio, sin fundidos.
+       del ciclo, con un fundido corto de 0.3 s que tapa la diferencia de los clips de la v2.
+     - Sin brincos (16-dic): ida, vuelta y reposo van en tres videos distintos; cada uno se enseña solo cuando ya pintó
+       su primer cuadro. Antes la vuelta cambiaba el src del mismo video y se asomaba un cuadro de la Möbius.
      - Saludo: la Möbius se vuelve una mano de vidrio que saluda, la primera vez que habla la persona de ?saluda=.
      - Nota: la Möbius se vuelve una tarjeta y un lápiz de vidrio que palomea, cuando se oye un acuerdo.
      - Formas por tiempo (?cada=, 150 s) y por palabras: Latinoamérica, datos, conversación y universidad.
@@ -23,9 +25,9 @@
     -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 100%);
             mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 100%); }
   .escena video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-  #forma { opacity: 0; }
-  #forma.ver { opacity: 1; }
-  #forma.suave { transition: opacity .3s ease; }   /* solo al interrumpir el reposo para saludar o anotar */
+  #ida, #vuelta { opacity: 0; }
+  #ida.ver, #vuelta.ver { opacity: 1; }
+  #ida.suave, #vuelta.suave { transition: opacity .3s ease; }   /* fundido corto al entrar y al volver al reposo */
   .marca { position: absolute; left: 61vw; top: 50%; transform: translateY(-58%); }
   .marca svg { width: 30vw; display: block; }
   .by { font-size: 2.6vw; font-weight: 600; letter-spacing: .02em; color: #676d79; margin: 1.2vw 0 0 1.6vw; white-space: nowrap; }
@@ -48,7 +50,8 @@
 <body>
 <div class="escena">
   <video id="reposo" muted playsinline poster="poster.jpg"></video>
-  <video id="forma" muted playsinline></video>
+  <video id="ida" muted playsinline></video>
+  <video id="vuelta" muted playsinline></video>
 </div>
 <div class="marca">
   <svg viewBox="0 0 560 172" role="img" aria-label="apolo">
@@ -84,7 +87,8 @@ const RUTA = { reposo: "clips/reposo.mp4", ida_saludo: "clips/ida_saludo.mp4", v
   ida_nota: "clips/ida_nota.mp4", vuelta_nota: "clips/vuelta_nota.mp4" };
 for (const f of FORMAS) { RUTA[`ida_${f}`] = `../v2/clips/ida_${f}.mp4`; RUTA[`vuelta_${f}`] = `../v2/clips/vuelta_${f}.mp4`; }
 
-const vReposo = document.getElementById("reposo"), vForma = document.getElementById("forma"), debug = document.getElementById("debug");
+const vReposo = document.getElementById("reposo"), vIda = document.getElementById("ida"), vVuelta = document.getElementById("vuelta");
+const debug = document.getElementById("debug");
 if (params.has("debug")) debug.style.display = "block";
 const anota = (t) => { if (params.has("debug")) debug.textContent = t; };
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -97,49 +101,90 @@ async function cargar() {
   }));
 }
 
-// Cola: lo que pide la junta se hace al terminar la vuelta del reposo, en el cuadro de empalme.
+// «playing» llega antes de que el cuadro esté en pantalla; esto espera a que de verdad se pintó (con tope por si acaso).
+const pintado = (v) => Promise.race([
+  new Promise((r) => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(() => r()) : una(v, "timeupdate").then(r))),
+  dormir(250),
+]);
+// Deja el clip cargado en su primer cuadro, sin enseñarlo.
+async function preparar(v, nombre) {
+  if (v.dataset.clip !== nombre) {
+    v.dataset.clip = nombre;
+    const listo = una(v, "loadeddata");
+    v.src = clips[nombre];
+    await listo;
+  } else if (v.currentTime > 0) {
+    const listo = una(v, "seeked");
+    v.currentTime = 0;
+    await listo;
+  }
+}
+async function arrancar(v) {
+  const pinta = pintado(v);
+  v.play().catch(() => {});
+  await pinta;
+}
+const enseñar = (v, suave) => { v.classList.toggle("suave", suave); v.classList.add("ver"); };
+const esconder = (v, suave) => { v.classList.toggle("suave", suave); v.classList.remove("ver"); };
+
+// Cola: lo que pide la junta entra en el empalme del reposo (su último cuadro).
+// Saludo y nota no esperan: entran ya, con el fundido de Möbius a Möbius.
 const cola = [];
-let ultimo = Date.now(), turno = 0;
-// Saludo y nota no esperan a que termine la vuelta del reposo: entran ya, con un fundido corto de Möbius a Möbius.
+let ultimo = Date.now(), turno = 0, despierta = null;
 const URGENTE = new Set(["saludo", "nota"]);
-let despierta = null;
 function pedir(cosa) {
   if (!clips[`ida_${cosa}`] || cola.includes(cosa)) return;
-  if (URGENTE.has(cosa)) { cola.unshift(cosa); if (despierta) despierta(); } else if (!cola.length) cola.push(cosa);
+  if (URGENTE.has(cosa)) cola.unshift(cosa); else if (!cola.length) cola.push(cosa);
   anota(`en cola: ${cola.join(", ")}`);
+  if (despierta) despierta();
 }
-async function tocar(nombre, rapido = 1) {
-  vForma.src = clips[nombre];
-  await una(vForma, "loadeddata");
-  vForma.currentTime = 0;
-  vForma.playbackRate = rapido;
-  const empezo = una(vForma, "playing");
-  vForma.play().catch(() => {});
-  await empezo;
-  vForma.classList.add("ver");
-  await una(vForma, "ended");
+// El reposo corre en loop nativo (sin la pausa de buscar el cuadro 0 a mano). Cuando hay algo en cola,
+// se apaga el loop para que termine esta vuelta en el cuadro de empalme; lo urgente no espera.
+function siguiente() {
+  return new Promise((listo) => {
+    const termino = () => fin();
+    const revisa = () => {
+      if (!cola.length && !params.has("sin_tiempo") && Date.now() - ultimo >= CADA) { cola.push(FORMAS[turno % FORMAS.length]); turno++; }
+      if (!cola.length) return;
+      if (URGENTE.has(cola[0])) return fin();
+      vReposo.loop = false;
+    };
+    const reloj = setInterval(revisa, 250);
+    vReposo.addEventListener("ended", termino);
+    despierta = revisa;
+    function fin() { clearInterval(reloj); vReposo.removeEventListener("ended", termino); despierta = null; listo(cola.shift()); }
+    revisa();
+  });
 }
 async function ciclo() {
-  vReposo.src = clips.reposo;
+  await preparar(vReposo, "reposo");
+  vReposo.loop = true;
+  await arrancar(vReposo);
   for (;;) {
-    vReposo.currentTime = 0;
-    const empezo = una(vReposo, "playing");
-    vReposo.play().catch(() => {});
-    await empezo;
-    vForma.classList.remove("ver", "suave");
-    const interrumpe = new Promise((r) => { despierta = r; });
-    if (!cola.some((c) => URGENTE.has(c))) await Promise.race([una(vReposo, "ended"), interrumpe]);
-    despierta = null;
-    if (!cola.length && !params.has("sin_tiempo") && Date.now() - ultimo >= CADA) { cola.push(FORMAS[turno % FORMAS.length]); turno++; }
-    const cosa = cola.shift();
-    if (!cosa) continue;
+    const cosa = await siguiente();
+    if (!cosa) { vReposo.loop = true; if (vReposo.paused) { await preparar(vReposo, "reposo"); await arrancar(vReposo); } continue; }
     anota(`forma: ${cosa}`);
-    if (URGENTE.has(cosa) && !vReposo.ended) vForma.classList.add("suave");
-    await tocar(`ida_${cosa}`, cosa === "saludo" ? 1.35 : 1);
-    vReposo.pause();
-    vForma.classList.remove("suave");
+    // Ida: encima del reposo, ya con su primer cuadro pintado. La vuelta se carga mientras tanto en su propio video.
+    await preparar(vIda, `ida_${cosa}`);
+    const vueltaLista = preparar(vVuelta, `vuelta_${cosa}`);
+    await arrancar(vIda);
+    enseñar(vIda, true);
+    await dormir(320);
+    vReposo.pause();                                   // un solo video decodificando a la vez
+    if (!vIda.ended) await una(vIda, "ended");
+    await vueltaLista;
     await dormir(PAUSA[cosa] ?? 4500);
-    await tocar(`vuelta_${cosa}`);
+    // Vuelta: entra encima de la ida en el mismo cuadro, sin fundido; la ida se esconde debajo.
+    await arrancar(vVuelta);
+    enseñar(vVuelta, false);
+    esconder(vIda, false);
+    vReposo.loop = true;
+    await preparar(vReposo, "reposo");                 // el reposo espera en su cuadro 0, escondido
+    if (!vVuelta.ended) await una(vVuelta, "ended");
+    // De regreso al reposo: arranca en el cuadro 0 y la vuelta se funde encima.
+    await arrancar(vReposo);
+    esconder(vVuelta, true);
+    await dormir(320);
     ultimo = Date.now();
   }
 }
