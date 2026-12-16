@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>apolo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  /* Cámara de apolo v3 (15-dic-2026): la Möbius de vidrio de la v2 con la marca de la v1 (apolo · by AP LATAM).
+     Recall la muestra como cámara del bot (1280x720, 15 cps). Sin sonido.
+     - Formas por tiempo: cada ?cada= segundos (150 por omisión) la Möbius se vuelve Latinoamérica, datos, conversación o universidad.
+     - Saludo: la Möbius se vuelve una mano de vidrio que saluda y aparece «Hola, <nombre>» la primera vez que la persona
+       habla (Recall da a esta página el transcript en vivo con el nombre de quien habla; no da el aviso de quién entra).
+     Parámetros: ?saluda=joaquin (a quién saludar, sin acentos; se repite con coma)  ?saludo=Nombre (saluda al cargar, para demo)
+                 ?forma=latam|datos|conversacion|universidad  ?cada=150  ?sin_tiempo=1  ?debug=1 */
+  html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; background: #e8ebfa;
+    font-family: "Instrument Sans", Inter, system-ui, sans-serif; }
+  .escena { position: absolute; left: -3vw; top: 50%; width: 66vw; aspect-ratio: 16 / 9; transform: translateY(-50%);
+    -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 100%);
+            mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 100%); }
+  .escena video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  #forma { opacity: 0; transition: opacity .28s ease; transform-origin: 50% 88%; }
+  #forma.ver { opacity: 1; }
+  #forma.saluda { animation: saluda 2.4s ease-in-out 1; }
+  @keyframes saluda {
+    0% { transform: rotate(0) } 12% { transform: rotate(-13deg) } 28% { transform: rotate(11deg) }
+    44% { transform: rotate(-13deg) } 60% { transform: rotate(11deg) } 76% { transform: rotate(-8deg) } 100% { transform: rotate(0) } }
+  .marca { position: absolute; left: 61vw; top: 50%; transform: translateY(-58%); }
+  .marca svg { width: 30vw; display: block; }
+  .linea { position: relative; height: 3.6vw; margin: 1.2vw 0 0 1.6vw; }
+  .linea > div { position: absolute; left: 0; top: 0; white-space: nowrap; transition: opacity .5s ease, transform .5s ease; }
+  .by { font-size: 2.6vw; font-weight: 600; letter-spacing: .02em; color: #676d79; }
+  .by b { color: #0b0d12; font-weight: 600; }
+  #hola { font-size: 3vw; font-weight: 600; color: #0b0d12; opacity: 0; transform: translateY(.6vw); }
+  #hola span { color: #1f5cff; }
+  .saludando .by { opacity: 0; transform: translateY(-.6vw); }
+  .saludando #hola { opacity: 1; transform: none; }
+  #debug { position: absolute; left: 12px; bottom: 10px; font: 14px/1.3 ui-monospace, Menlo, monospace; color: #0b0d12;
+           background: rgba(255,255,255,.8); padding: 6px 8px; border-radius: 8px; max-width: 90vw; white-space: pre-wrap; display: none; }
+</style>
+</head>
+<body>
+<div class="escena">
+  <video id="reposo" muted playsinline autoplay loop poster="poster_v2.jpg"></video>
+  <video id="forma" muted playsinline></video>
+</div>
+<div class="marca" id="marca">
+  <svg viewBox="0 0 560 172" role="img" aria-label="apolo">
+    <g fill="none" stroke="#0B0D12" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M32 84c0-27 18-45 44-45s44 18 44 45v37"/><path d="M120 84c0 26-18 43-44 43S32 110 32 84"/><path d="M152 43v92"/>
+      <path d="M152 84c0-27 18-45 44-45s44 18 44 45-18 45-44 45c-18 0-34-9-44-23"/><circle cx="304" cy="84" r="44"/>
+      <path d="M382 23v64c0 18 14 27 48 33"/><path d="M456 40c27 0 45 18 45 44s-18 44-45 44-44-18-44-44 18-44 44-44Z"/>
+    </g>
+    <path d="M456 40c27 0 45 18 45 44s-18 44-45 44-44-18-44-44 18-44 44-44Z" fill="none" stroke="#00B8D4" stroke-width="14"
+          stroke-linecap="round" stroke-dasharray="28 260" stroke-dashoffset="-140"/>
+  </svg>
+  <div class="linea"><div class="by">by <b>AP LATAM</b></div><div id="hola">Hola, <span id="nombre"></span></div></div>
+</div>
+<div id="debug"></div>
+<script>
+const params = new URLSearchParams(location.search);
+const FORMAS = ["latam", "datos", "conversacion", "universidad"];
+const sinAcentos = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const A_SALUDAR = (params.get("saluda") || "joaquin").split(",").map((x) => sinAcentos(x.trim())).filter(Boolean);
+const CADA = Math.max(30, Number(params.get("cada")) || 150) * 1000;
+const TEMAS = {
+  latam: ["latinoamerica", "latam", "la region", "los paises", "latin america", "the region"],
+  universidad: ["universidades", "universidad", "estudiantes", "alumnos", "inscripciones", "university", "universities", "students"],
+  datos: ["datos", "el cubo", "metricas", "conversion", "tablero", "dashboard", "indicadores", "data", "metrics"],
+  conversacion: ["whatsapp", "llamadas", "conversaciones", "asesores", "contact center", "calls", "conversations"],
+};
+const vReposo = document.getElementById("reposo"), vForma = document.getElementById("forma");
+const marca = document.getElementById("marca"), nombreEl = document.getElementById("nombre"), debug = document.getElementById("debug");
+if (params.has("debug")) debug.style.display = "block";
+const anota = (t) => { if (params.has("debug")) debug.textContent = t; };
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+const termina = (v) => new Promise((r) => v.addEventListener("ended", r, { once: true }));
+const clips = {};
+
+async function cargar() {
+  const lista = [["reposo", "../v2/clips/reposo.mp4"], ["ida_saludo", "clips/ida_saludo.mp4"], ["vuelta_saludo", "clips/vuelta_saludo.mp4"],
+    ...FORMAS.flatMap((f) => [[`ida_${f}`, `../v2/clips/ida_${f}.mp4`], [`vuelta_${f}`, `../v2/clips/vuelta_${f}.mp4`]])];
+  await Promise.all(lista.map(async ([n, url]) => {
+    try { clips[n] = URL.createObjectURL(await (await fetch(url)).blob()); } catch (e) {}
+  }));
+  vReposo.src = clips.reposo;
+  await vReposo.play().catch(() => {});
+}
+
+let ocupado = false, ultimo = Date.now(), turno = 0;
+async function reproducir(nombre) {
+  vForma.src = clips[nombre]; vForma.currentTime = 0;
+  await vForma.play().catch(() => {});
+  vForma.classList.add("ver");
+  await termina(vForma);
+}
+async function transformar(forma) {
+  if (ocupado || !clips[`ida_${forma}`]) return;
+  ocupado = true; ultimo = Date.now();
+  anota(`forma: ${forma}`);
+  await reproducir(`ida_${forma}`);
+  await dormir(4500);
+  await reproducir(`vuelta_${forma}`);
+  vForma.classList.remove("ver");
+  await dormir(300);
+  ocupado = false;
+}
+const saludados = new Set();
+async function saludar(nombre) {
+  while (ocupado) await dormir(200);
+  if (!clips.ida_saludo) return;
+  ocupado = true; ultimo = Date.now();
+  anota(`saludo: ${nombre}`);
+  nombreEl.textContent = nombre;
+  marca.classList.add("saludando");
+  await reproducir("ida_saludo");
+  vForma.classList.add("saluda");
+  await dormir(2500);
+  vForma.classList.remove("saluda");
+  await dormir(1500);
+  await reproducir("vuelta_saludo");
+  vForma.classList.remove("ver");
+  await dormir(400);
+  marca.classList.remove("saludando");
+  await dormir(500);
+  ocupado = false;
+}
+
+// Escucha: Recall da a la página el transcript en vivo, con el nombre de quien habla.
+let reciente = "";
+function oir(texto, quien) {
+  const q = sinAcentos(quien);
+  if (q) {
+    const clave = A_SALUDAR.find((a) => q.includes(a));
+    if (clave && !saludados.has(clave)) { saludados.add(clave); saludar(quien.trim().split(/\s+/)[0]); return; }
+  }
+  if (!texto) return;
+  reciente = (reciente + " " + sinAcentos(texto)).split(/\s+/).slice(-40).join(" ");
+  anota(`${quien || "?"}: …${reciente.slice(-120)}`);
+  if (ocupado || Date.now() - ultimo < 60000) return;
+  for (const [forma, claves] of Object.entries(TEMAS)) {
+    if (claves.some((c) => reciente.includes(c))) { reciente = ""; return transformar(forma); }
+  }
+}
+function escuchar(intento = 0) {
+  let ws;
+  try { ws = new WebSocket("wss://meeting-data.bot.recall.ai/api/v1/transcript"); } catch (e) { return; }
+  ws.onmessage = (ev) => {
+    try {
+      const m = JSON.parse(ev.data);
+      const d = m?.data?.data || m?.data || m?.transcript || m;
+      const palabras = d?.words || m?.words || [];
+      const texto = palabras.map((w) => w.text).join(" ") || d?.text || "";
+      const p = d?.participant || m?.data?.participant || m?.participant || {};
+      const quien = p.name || d?.speaker || m?.transcript?.speaker || "";
+      oir(texto, quien);
+    } catch (e) {}
+  };
+  ws.onclose = () => { if (intento < 30) setTimeout(() => escuchar(intento + 1), Math.min(30000, 2000 * (intento + 1))); };
+}
+
+(async () => {
+  await cargar();
+  escuchar();
+  if (params.get("saludo")) { await dormir(2500); saludados.add(sinAcentos(params.get("saludo"))); await saludar(params.get("saludo")); }
+  if (params.get("forma")) { await dormir(1500); await transformar(params.get("forma")); }
+  if (!params.has("sin_tiempo")) {
+    for (;;) {
+      await dormir(5000);
+      if (!ocupado && Date.now() - ultimo >= CADA) { await transformar(FORMAS[turno % FORMAS.length]); turno++; }
+    }
+  }
+})();
+</script>
+</body>
+</html>
