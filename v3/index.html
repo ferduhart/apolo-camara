@@ -30,7 +30,7 @@
   .marca svg { width: 30vw; display: block; }
   .by { font-size: 2.6vw; font-weight: 600; letter-spacing: .02em; color: #676d79; margin: 1.2vw 0 0 1.6vw; white-space: nowrap; }
   .by b { color: #0b0d12; font-weight: 600; }
-  /* Reloj de la sesión: una línea fina bajo la marca que se llena y los minutos que faltan. Cambia una vez por minuto. */
+  /* Reloj de la sesión: una línea fina bajo la marca que se llena y los minutos por aprovechar. Cambia una vez por minuto. */
   .reloj { margin: 1.6vw 0 0 1.6vw; width: 27vw; opacity: 0; transition: opacity 1s ease; }
   .reloj.ver { opacity: 1; }
   .riel { height: .28vw; border-radius: .2vw; background: rgba(11,13,18,.08); overflow: hidden; }
@@ -189,7 +189,7 @@ function reloj() {
   if (T_FIN && T_FIN > T_INI) {
     const faltan = Math.ceil((T_FIN - ahora) / 60000);
     avance = Math.min(1, Math.max(0, (ahora - T_INI) / (T_FIN - T_INI)));
-    texto = faltan > 1 ? `faltan ${faltan} min` : faltan === 1 ? "falta 1 min" : "tiempo cumplido";
+    texto = faltan >= 1 ? `${faltan} min por aprovechar` : "sesión cumplida";
     el.classList.toggle("final", faltan <= 5);
   } else {
     const van = Math.floor((ahora - T_INI) / 60000);
