@@ -23,8 +23,9 @@
     -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 100%);
             mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 100%); }
   .escena video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-  #forma { visibility: hidden; }
-  #forma.ver { visibility: visible; }
+  #forma { opacity: 0; }
+  #forma.ver { opacity: 1; }
+  #forma.suave { transition: opacity .3s ease; }   /* solo al interrumpir el reposo para saludar o anotar */
   .marca { position: absolute; left: 61vw; top: 50%; transform: translateY(-58%); }
   .marca svg { width: 30vw; display: block; }
   .by { font-size: 2.6vw; font-weight: 600; letter-spacing: .02em; color: #676d79; margin: 1.2vw 0 0 1.6vw; white-space: nowrap; }
@@ -87,15 +88,19 @@ async function cargar() {
 // Cola: lo que pide la junta se hace al terminar la vuelta del reposo, en el cuadro de empalme.
 const cola = [];
 let ultimo = Date.now(), turno = 0;
+// Saludo y nota no esperan a que termine la vuelta del reposo: entran ya, con un fundido corto de Möbius a Möbius.
+const URGENTE = new Set(["saludo", "nota"]);
+let despierta = null;
 function pedir(cosa) {
   if (!clips[`ida_${cosa}`] || cola.includes(cosa)) return;
-  if (cosa === "saludo" || cosa === "nota") cola.unshift(cosa); else if (!cola.length) cola.push(cosa);
+  if (URGENTE.has(cosa)) { cola.unshift(cosa); if (despierta) despierta(); } else if (!cola.length) cola.push(cosa);
   anota(`en cola: ${cola.join(", ")}`);
 }
-async function tocar(nombre) {
+async function tocar(nombre, rapido = 1) {
   vForma.src = clips[nombre];
   await una(vForma, "loadeddata");
   vForma.currentTime = 0;
+  vForma.playbackRate = rapido;
   const empezo = una(vForma, "playing");
   vForma.play().catch(() => {});
   await empezo;
@@ -109,13 +114,18 @@ async function ciclo() {
     const empezo = una(vReposo, "playing");
     vReposo.play().catch(() => {});
     await empezo;
-    vForma.classList.remove("ver");
-    await una(vReposo, "ended");
+    vForma.classList.remove("ver", "suave");
+    const interrumpe = new Promise((r) => { despierta = r; });
+    if (!cola.some((c) => URGENTE.has(c))) await Promise.race([una(vReposo, "ended"), interrumpe]);
+    despierta = null;
     if (!cola.length && !params.has("sin_tiempo") && Date.now() - ultimo >= CADA) { cola.push(FORMAS[turno % FORMAS.length]); turno++; }
     const cosa = cola.shift();
     if (!cosa) continue;
     anota(`forma: ${cosa}`);
-    await tocar(`ida_${cosa}`);
+    if (URGENTE.has(cosa) && !vReposo.ended) vForma.classList.add("suave");
+    await tocar(`ida_${cosa}`, cosa === "saludo" ? 1.35 : 1);
+    vReposo.pause();
+    vForma.classList.remove("suave");
     await dormir(PAUSA[cosa] ?? 4500);
     await tocar(`vuelta_${cosa}`);
     ultimo = Date.now();
